@@ -677,6 +677,13 @@ figcaption .fnum{display:block;margin:0 0 3px}
 .ident-chip.on{border-color:var(--teal);background:rgba(47,224,194,.22)}
 .ident-chip.done{border-color:rgba(255,196,92,.6);background:rgba(255,196,92,.16);opacity:.85}
 .ident-hint{font-family:'NKufi','NSAr',sans-serif;font-size:12px;line-height:1.7;color:var(--dim);margin:0 0 7px}
+/* topic bar: done toggle, replay, mute (v12) */
+.topic-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 4px}
+.topic-bar button{appearance:none;-webkit-appearance:none;font-family:'NKufi','NSAr',sans-serif;font-size:12.5px;line-height:1.2;padding:8px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.03);color:var(--muted);cursor:pointer;min-height:36px}
+.topic-bar .done-toggle{border-color:rgba(47,224,194,.45);background:rgba(47,224,194,.10);color:var(--text)}
+.topic-bar .done-toggle.on{border-color:var(--teal);background:rgba(47,224,194,.22);color:#fff}
+.topic-bar .mute-snd{display:none}
+.topic-bar.show-mute .mute-snd{display:inline-flex;align-items:center;border-color:rgba(255,196,92,.5);background:rgba(255,196,92,.12);color:var(--amber)}
 </style>
 </head>
 
@@ -859,7 +866,7 @@ figcaption .fnum{display:block;margin:0 0 3px}
     });
   });
 
-  /* ---------- identify v11 ---------- */
+  /* ---------- identify v12 ---------- */
   var PRISTINE = null;
   try { PRISTINE = document.body.innerHTML; } catch(e) { PRISTINE = null; }
   document.querySelectorAll('.ident').forEach(function(box){
@@ -876,7 +883,7 @@ figcaption .fnum{display:block;margin:0 0 3px}
     var foot = box.querySelector('.ident-foot');
     var msg = box.querySelector('.ident-msg');
     var dots = box.querySelector('.ident-dots');
-    var cur = 0, miss = 0, solved = [], hinted = [];
+    var cur = 0, miss = 0, solved = [], hinted = [], marks = {};
 
     var layer = document.createElement('div');
     layer.className = 'ident-layer';
@@ -892,7 +899,7 @@ figcaption .fnum{display:block;margin:0 0 3px}
       head.appendChild(count);
     }
     if (dots) dots.style.display = 'none';
-    if (qline) qline.textContent = 'اضغط على الجزء المكتوب فوق، داخل الصورة:';
+    if (qline) qline.textContent = 'اضغط على اسم الجزء فوق، أو دوس على الصورة نفسها:';
 
     var chips = document.createElement('div');
     chips.className = 'ident-chips';
@@ -908,7 +915,7 @@ figcaption .fnum{display:block;margin:0 0 3px}
     if (term && term.parentNode) {
       var hint = document.createElement('div');
       hint.className = 'ident-hint';
-      hint.textContent = '\u0627\u0636\u063a\u0637 \u0639\u0644\u0649 \u0627\u0633\u0645 \u0627\u0644\u062c\u0632\u0621 \u0641\u0648\u0642 \u0644\u062a\u0639\u0644\u0651\u0645\u0647 \u062a\u0645 \u0628\u0646\u0641\u0633\u0643.';
+      hint.textContent = 'دوس على الاسم تختاره، ودوس تاني تشيل الاختيار. وأي حتة في الصورة بتقولك دي أنهي جزء.';
       term.parentNode.insertBefore(hint, term);
       term.parentNode.insertBefore(chips, term);
     }
@@ -926,7 +933,8 @@ figcaption .fnum{display:block;margin:0 0 3px}
       return n;
     }
     function drawMark(i, hint){
-      var r = rounds[i], made = [];
+      var r = rounds[i];
+      var made = marks[i] || (marks[i] = []);
       r.spots.forEach(function(sp, k){
         var m = el('span', 'ident-mark' + (hint ? ' hint' : ''));
         m.style.left = sp.x + '%';
@@ -945,15 +953,26 @@ figcaption .fnum{display:block;margin:0 0 3px}
       });
       return made;
     }
+    function clearMarks(i){
+      (marks[i] || []).forEach(function(n){ try { n.remove(); } catch(e) {} });
+      marks[i] = [];
+    }
     function clearHint(){
       hinted.forEach(function(n){ try { n.remove(); } catch(e) {} });
       hinted = [];
     }
     function paint(){
-      count.textContent = (cur + 1) + ' / ' + rounds.length;
+      var solvedN = solved.filter(Boolean).length;
+      count.textContent = solvedN + ' / ' + rounds.length;
       chipEls.forEach(function(c, i){
         c.className = 'ident-chip' + (i === cur ? ' on' : '') + (solved[i] ? ' done' : '');
       });
+      if (cur < 0) {
+        term.innerHTML = '';
+        term.appendChild(el('span', 't-en', 'Pick a structure, or tap the image'));
+        term.appendChild(el('span', 't-ar', 'اختار جزء من فوق، أو دوس في أي حتة في الصورة'));
+        return;
+      }
       var r = rounds[cur];
       if (!r) return;
       term.innerHTML = '';
@@ -962,7 +981,6 @@ figcaption .fnum{display:block;margin:0 0 3px}
     }
     function finishIfDone(){
       if (solved.filter(Boolean).length < rounds.length) return;
-      count.textContent = rounds.length + ' / ' + rounds.length;
       try {
         st[sec.id].identDone = true;
         setTimeout(function(){ try { maybeDone(sec.id); } catch(e) {} }, 0);
@@ -978,48 +996,58 @@ figcaption .fnum{display:block;margin:0 0 3px}
         msg.className = 'ident-msg ok';
         msg.innerHTML = '<span>' + r.ok_ar + '</span><span class="ok-en">' + r.ok_en + '</span>';
       } catch(e) {}
-      if (i === cur) {
-        var n = cur;
-        while (n < rounds.length && solved[n]) n++;
-        if (n < rounds.length) cur = n;
-      }
       try { paint(); } catch(e) {}
       finishIfDone();
     }
-    function tapHit(e){
-      var b = fig.getBoundingClientRect();
-      var px = e.clientX - b.left, py = e.clientY - b.top;
-      var r = rounds[cur], ok = false;
-      if (!r) return { ok: false, x: 0, y: 0 };
-      r.spots.forEach(function(sp){
-        var cx = sp.x / 100 * b.width, cy = sp.y / 100 * b.height;
-        var rx = sp.rx / 100 * b.width + 12, ry = sp.ry / 100 * b.height + 12;
-        var dx = (px - cx) / rx, dy = (py - cy) / ry;
-        if (dx * dx + dy * dy <= 1) ok = true;
+    function unsolve(i){
+      solved[i] = false;
+      clearMarks(i);
+      try {
+        msg.className = 'ident-msg';
+        msg.textContent = 'شلت التحديد عن: ' + (rounds[i].ar || rounds[i].en);
+      } catch(e) {}
+      try { paint(); } catch(e) {}
+    }
+    function hitTest(px, py, b){
+      var best = -1, bestD = 1e9;
+      rounds.forEach(function(r, i){
+        r.spots.forEach(function(sp){
+          var cx = sp.x / 100 * b.width, cy = sp.y / 100 * b.height;
+          var rx = sp.rx / 100 * b.width + 12, ry = sp.ry / 100 * b.height + 12;
+          var dx = (px - cx) / rx, dy = (py - cy) / ry;
+          var d = dx * dx + dy * dy;
+          if (d <= 1 && d < bestD) { bestD = d; best = i; }
+        });
       });
-      return { ok: ok, x: px / b.width * 100, y: py / b.height * 100 };
+      return best;
     }
     fig.addEventListener('click', function(e){
       try {
-        var h = tapHit(e);
-        if (h.ok) {
-          complete(cur);
+        var b = fig.getBoundingClientRect();
+        var px = e.clientX - b.left, py = e.clientY - b.top;
+        var j = hitTest(px, py, b);
+        if (j >= 0) {
+          if (solved[j]) { unsolve(j); return; }
+          if (cur < 0 || cur === j) { cur = j; complete(j); return; }
+          msg.className = 'ident-msg';
+          msg.textContent = 'دي: ' + (rounds[j].ar || rounds[j].en) + ' — مش الجزء المطلوب دلوقتي.';
+          if (!hinted.length) hinted = drawMark(j, true);
+          return;
+        }
+        miss++;
+        var rip = el('span', 'ripple');
+        rip.style.left = (px / b.width * 100) + '%';
+        rip.style.top = (py / b.height * 100) + '%';
+        fig.appendChild(rip);
+        setTimeout(function(){ try { rip.remove(); } catch(e) {} }, 620);
+        try { bumpStreak(false); } catch(e) {}
+        if (miss >= 2) {
+          if (!hinted.length) hinted = drawMark(cur < 0 ? 0 : cur, true);
+          msg.className = 'ident-msg no';
+          msg.textContent = 'لسه مش هنا. الموضع الصحيح محدد بالإطار المتقطع.';
         } else {
-          miss++;
-          var rip = el('span', 'ripple');
-          rip.style.left = h.x + '%';
-          rip.style.top = h.y + '%';
-          fig.appendChild(rip);
-          setTimeout(function(){ try { rip.remove(); } catch(e) {} }, 620);
-          try { bumpStreak(false); } catch(e) {}
-          if (miss >= 2) {
-            if (!hinted.length) hinted = drawMark(cur, true);
-            msg.className = 'ident-msg no';
-            msg.textContent = 'لسه مش هنا. الموضع الصحيح محدد بالإطار المتقطع.';
-          } else {
-            msg.className = 'ident-msg no';
-            msg.textContent = 'مش هنا. بص على الشكل المطلوب فوق وجرّب تاني.';
-          }
+          msg.className = 'ident-msg no';
+          msg.textContent = 'مش هنا. دوس على أي جزء في الصورة وأنا أقولك اسمه.';
         }
       } catch(err) {}
     });
@@ -1029,15 +1057,18 @@ figcaption .fnum{display:block;margin:0 0 3px}
         while (t && t !== chips && !t.getAttribute('data-i')) t = t.parentNode;
         if (!t || t === chips) return;
         var i = parseInt(t.getAttribute('data-i'), 10);
-        if (isNaN(i) || solved[i]) return;
-        complete(i);
+        if (isNaN(i)) return;
+        clearHint();
+        if (cur === i) { cur = -1; }
+        else { cur = i; if (solved[i]) { unsolve(i); } }
+        try { paint(); } catch(e) {}
       } catch(err) {}
     });
     showBtn.addEventListener('click', function(e){
       try {
         e.preventDefault();
         e.stopPropagation();
-        if (!hinted.length) hinted = drawMark(cur, true);
+        if (!hinted.length) hinted = drawMark(cur < 0 ? 0 : cur, true);
         msg.className = 'ident-msg';
         msg.textContent = 'الموضع الصحيح محدد بالإطار المتقطع. اضغط جواه.';
       } catch(err) {}
@@ -1045,7 +1076,71 @@ figcaption .fnum{display:block;margin:0 0 3px}
     try { paint(); } catch(e) {}
   });
 
-  /* ---------- restart ---------- */
+  /* ---------- topic done toggle + sound bar (v12) ---------- */
+  document.querySelectorAll('.topic').forEach(function(sec){
+    try {
+      if (st[sec.id]) st[sec.id].identDone = true;   // the identify no longer gates completion
+    } catch(e) {}
+    var bar = document.createElement('div');
+    bar.className = 'topic-bar';
+    var doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'done-toggle';
+    function paintDone(){
+      var d = false;
+      try { d = !!(st[sec.id] && st[sec.id].done); } catch(e) {}
+      doneBtn.textContent = d ? '✓ خلصت الموضوع ده — اضغط للتراجع' : 'خلصت الموضوع ده';
+      doneBtn.className = 'done-toggle' + (d ? ' on' : '');
+    }
+    doneBtn.addEventListener('click', function(e){
+      e.preventDefault();
+      try {
+        var s = st[sec.id];
+        if (!s) return;
+        s.done = !s.done;
+        sec.classList.toggle('done', s.done);
+        if (s.done) { try { showToast('القسم ' + sec.getAttribute('data-num') + ' مكتمل', '✓'); burst(8); } catch(e) {} }
+        paint();
+        paintDone();
+      } catch(err) {}
+    });
+    var replay = document.createElement('button');
+    replay.type = 'button';
+    replay.className = 'replay-snd';
+    replay.textContent = '🔁 كرر الصوت';
+    var mute = document.createElement('button');
+    mute.type = 'button';
+    mute.className = 'mute-snd';
+    mute.textContent = '🔇 كتم الصوت';
+    replay.addEventListener('click', function(e){
+      e.preventDefault();
+      var last = sec.getAttribute('data-last') || 'ok';
+      var row = document.querySelector('.snd-row[data-sfx="' + last + '"]');
+      if (row) row.click();
+    });
+    mute.addEventListener('click', function(e){
+      e.preventDefault();
+      var m = document.getElementById('mute');
+      if (m) m.click();
+    });
+    bar.appendChild(doneBtn);
+    bar.appendChild(replay);
+    bar.appendChild(mute);
+    sec.appendChild(bar);
+    paintDone();
+  });
+  document.addEventListener('click', function(e){
+    var o = e.target.closest ? e.target.closest('.opt') : null;
+    if (!o) return;
+    var sec = o.closest('.topic');
+    if (!sec) return;
+    var ok = o.getAttribute('data-ok') === '1';
+    sec.setAttribute('data-last', ok ? 'ok' : 'no');
+    var bar = sec.querySelector('.topic-bar');
+    if (bar) bar.classList.add('show-mute');
+  }, true);
+
+/* ---------- restart ---------- */
   (function(){
     var btn = document.getElementById('restart');
     if (!btn) return;
